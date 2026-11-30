@@ -14,7 +14,11 @@ Local mode keeps the upstream daemon and SQLite. Remote mode must use the existi
 - Keep upstream widgets, typography, theme, chat layout and navigation. No DOM extension or floating overlay.
 
 ## Status
-Implemented: pure slash command routing module and nine isolated unit tests. Not implemented: composer wiring, remote transport, provider authentication, automation menus, calling controls, activity view. Full workspace build and macOS package remain unverified.
+First-party implementation; no plugin ABI changes. The fork contains a native Settings → Copilot pane, per-session personal Gemini key and model, synthetic provider probe, private inline result view above the composer, and /ask /summary /reply /rewrite /translate commands. Ordinary loaded text only; no direct send operation in the assistant. The parser and prompt builder passed 16 isolated tests; nine RPC tests passed earlier. The complete application, HTTP transport, real provider requests and pairing still require verification.
+
+The personal-key flow is a development fallback independent of the existing backend: no shared API key in the bundle, no key persisted in browser storage, no key in a URL. Explicit commands disclose up to 30 loaded text messages to Google Gemini. For a public hosted release, prefer a per-account authenticated server-side provider configuration. Direct browser CORS and provider behavior have not been qualified. The existing MCP adapter is not yet attached to the UI; do not assume the same WhatsApp identity is connected in local and remote sessions.
+
+The new CI workflow compiles the fork and publishes a source-specific web prerelease only after core tests and bundle checks. The current Vercel deployment remains the upstream baseline until a verified fork bundle is deployed. Calls, incoming AI answer, calendar setup, schedules, contact automations, persistent memory, and activity center remain unimplemented.
 
 ## Release gates
 1. Pin compatible upstream/library revisions, build untouched upstream and fork on macOS ARM64.
