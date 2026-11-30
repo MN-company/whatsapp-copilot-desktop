@@ -1,5 +1,7 @@
 //! First-party Copilot state and actions; no plugin and no WhatsApp send path.
-use gpui::{App, AppContext as _, Context, Entity, WeakEntity, Window};
+use gpui::{Context, Entity, WeakEntity, Window};
+#[cfg(not(target_family="wasm"))]
+use gpui::AppContext as _;
 use gpui_component::input::InputState;
 use oxidezap_core::{copilot_commands::Command, copilot_gemini as ai};
 use serde_json::Value;
