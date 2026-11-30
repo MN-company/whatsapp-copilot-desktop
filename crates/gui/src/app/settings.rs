@@ -29,11 +29,12 @@ pub enum SettingsSection {
     Privacy,
     Storage,
     Plugins,
+    Copilot,
     Advanced,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Account,
         Self::Appearance,
         Self::Notifications,
@@ -41,6 +42,7 @@ impl SettingsSection {
         Self::Privacy,
         Self::Storage,
         Self::Plugins,
+        Self::Copilot,
         Self::Advanced,
     ];
 
@@ -53,6 +55,7 @@ impl SettingsSection {
             Self::Privacy => crate::tr!(PrivacyKeys),
             Self::Storage => crate::tr!(StorageMedia),
             Self::Plugins => crate::tr!(PluginsText),
+            Self::Copilot => "Copilot",
             Self::Advanced => crate::tr!(Advanced),
         }
     }
@@ -66,6 +69,7 @@ impl SettingsSection {
             Self::Privacy => "privacy",
             Self::Storage => "storage",
             Self::Plugins => "plugins",
+            Self::Copilot => "copilot",
             Self::Advanced => "advanced",
         }
     }
