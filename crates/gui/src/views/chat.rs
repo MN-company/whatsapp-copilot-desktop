@@ -371,6 +371,7 @@ pub fn render_connected_view(
                         plugin_actions,
                         plugin_composer,
                         copilot_bar: selected_chat.map(|chat| render_copilot_bar(app, &chat.jid, entity.clone(), *layout.metrics(), cx)),
+                        service_bar: selected_chat.map(|chat| render_ai_service_controls(app,&chat.jid,entity.clone(),*layout.metrics(),cx)),
                         selection_bar: selected_jid
                             .as_deref()
                             .and_then(|jid| app.selection_in(jid))
@@ -721,6 +722,7 @@ struct ChatAreaProps<'a> {
     plugin_actions: Vec<gpui::AnyElement>,
     plugin_composer: Option<AnyElement>,
     copilot_bar: Option<AnyElement>,
+    service_bar: Option<AnyElement>,
     /// The bar that replaces the composer while messages are being selected.
     selection_bar: Option<AnyElement>,
     media: Option<std::sync::Arc<dyn crate::session::MediaCache>>,
@@ -748,6 +750,7 @@ fn render_chat_area(
         plugin_actions,
         plugin_composer,
         copilot_bar,
+        service_bar,
         selection_bar,
         media,
     } = props;
@@ -801,6 +804,7 @@ fn render_chat_area(
                     media,
                     cx,
                 ))
+                .children(service_bar)
                 .children(search_bar)
                 .children(banner.map(|(name, elapsed)| {
                     render_return_banner(name, elapsed, entity.clone(), metrics, cx)
@@ -841,6 +845,51 @@ fn render_chat_area(
         })
 }
 
+
+
+// First-party conversation controls are drawn in the existing layout. They
+// are not contributed through plugin slots and never dispatch a message.
+fn render_ai_service_controls(app:&WhatsAppApp,jid:&str,entity:Entity<WhatsAppApp>,metrics:Metrics,cx:&App)->AnyElement{
+    use oxidezap_core::copilot_services::{Operation,direct_jid};
+    if !direct_jid(jid)||app.is_own_number(jid){return div().into_any_element()}
+    let config=entity.clone();let policy=entity.clone();let pause=entity.clone();let draft=entity.clone();
+    let policy_jid=jid.to_owned();let pause_jid=jid.to_owned();let draft_jid=jid.to_owned();
+    let mut row=div().flex().flex_col().gap(metrics.space_xs()).px(metrics.space_xl()).py(metrics.space_xs())
+        .border_b_1().border_color(cx.theme().border)
+        .child(div().flex().items_center().gap(metrics.space_xs())
+            .child(div().flex_1().min_w_0().text_size(metrics.text_meta()).child(if app.service_verified(){"AI services · identity verified"}else{"AI services · not connected"}))
+            .child(Button::new("ai-policy").label("AI rules").ghost().disabled(!app.service_verified()||app.service_busy())
+                .on_click(move|_,_,cx|{policy.update(cx,|app,cx|app.service_chat_action(&policy_jid,Operation::Policy(policy_jid.clone()),false,cx));}))
+            .child(Button::new("ai-pause").label("Pause AI").ghost().disabled(!app.service_writes()||app.service_busy())
+                .on_click(move|_,_,cx|{pause.update(cx,|app,cx|app.service_chat_action(&pause_jid,Operation::Pause(pause_jid.clone()),true,cx));}))
+            .child(Button::new("ai-draft-mode").label("Draft only").ghost().disabled(!app.service_writes()||app.service_busy())
+                .on_click(move|_,_,cx|{draft.update(cx,|app,cx|app.service_chat_action(&draft_jid,Operation::DraftOnly(draft_jid.clone()),true,cx));}))
+            .child(Button::new("ai-service-config").label("Settings").ghost()
+                .on_click(move|_,window,cx|{config.update(cx,|app,cx|app.open_copilot_settings(window,cx));})));
+    if let Some(field)=app.ai_call_field(jid){
+        let start=entity.clone();let close=entity.clone();let start_jid=jid.to_owned();let close_jid=jid.to_owned();
+        row=row.child(div().flex().flex_col().gap(metrics.space_md()).p(metrics.space_md()).rounded(metrics.radius_md()).bg(cx.theme().secondary)
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Chiama AI"))
+            .child(div().text_size(metrics.text_small()).child("The backend will place one real call to this contact, for up to 120 seconds. No calendar or unrelated private data is shared."))
+            .child(Input::new(field).w_full().disabled(app.service_busy()||app.ai_call_blocked()))
+            .child(div().flex().gap(metrics.space_md())
+                .child(Button::new("ai-call-confirm").label("Confirm and dial").disabled(!app.service_writes()||app.service_busy()||app.ai_call_blocked())
+                    .on_click(move|_,_,cx|{start.update(cx,|app,cx|app.confirm_ai_call(&start_jid,cx));}))
+                .child(Button::new("ai-call-close").label("Close").ghost()
+                    .on_click(move|_,_,cx|{close.update(cx,|app,cx|app.close_ai_call(&close_jid,cx));}))));
+    }
+    if let Some(id)=app.ai_call_id(jid){
+        let check=entity.clone();let end=entity.clone();let outcome=entity.clone();
+        let a=id.to_owned();let b=id.to_owned();let c=id.to_owned();
+        row=row.child(div().flex().items_center().gap(metrics.space_md())
+            .child(div().flex_1().text_size(metrics.text_small()).child("AI call tracked · check actual status"))
+            .child(Button::new("ai-call-status").label("Status").ghost().disabled(app.service_busy()).on_click(move|_,_,cx|{check.update(cx,|app,cx|app.remote_operation(Operation::CallStatus(a.clone()),false,cx));}))
+            .child(Button::new("ai-call-result").label("Result").ghost().disabled(app.service_busy()).on_click(move|_,_,cx|{outcome.update(cx,|app,cx|app.remote_operation(Operation::CallResult(b.clone()),false,cx));}))
+            .child(Button::new("ai-call-end").label("End").outline().disabled(app.service_busy()||!app.service_writes()).on_click(move|_,_,cx|{end.update(cx,|app,cx|app.remote_operation(Operation::EndCall(c.clone()),true,cx));})));
+    }
+    if app.ai_call_uncertain(){row=row.child(div().text_size(metrics.text_small()).child("A previous call request is uncertain. Check the backend operator view; no new call will be attempted automatically."));}
+    row.into_any_element()
+}
 
 fn render_copilot_bar(app: &WhatsAppApp, jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
     use oxidezap_core::copilot_commands::Command;
