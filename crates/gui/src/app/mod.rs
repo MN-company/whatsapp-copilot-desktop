@@ -15,6 +15,7 @@ pub mod chat_row;
 mod chats;
 mod commands;
 mod copilot;
+mod services;
 pub(crate) mod editing;
 mod events;
 pub use editing::EditMessage;
@@ -715,6 +716,7 @@ pub enum OfflineRecovery {
 pub struct WhatsAppApp {
     body: Option<Entity<body::Body>>,
     copilot: copilot::CopilotState,
+    services: services::Services,
     #[cfg(test)]
     body_renders: usize,
     /// Current application state
@@ -1605,6 +1607,7 @@ impl WhatsAppApp {
             account_lid: None,
             settings: cx.new(|_| settings::Settings::new()),
             copilot: Default::default(),
+            services: Default::default(),
             status_tick: None,
             heartbeat: None,
             avatar_manager: crate::session::avatar::AvatarManager::new(),
@@ -2375,6 +2378,7 @@ impl WhatsAppApp {
     /// someone it was never written for.
     fn clear_account_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.copilot.reset();
+        self.services.reset();
         // The microphone and the speaker belong to the account too. This is
         // the same departure a disconnect or a logout makes — the connected
         // view is going away — and skipping it left capture running with no
