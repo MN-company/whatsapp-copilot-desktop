@@ -6,6 +6,7 @@
 
 mod appearance;
 mod copilot;
+mod services;
 mod devices;
 mod panes;
 
@@ -50,6 +51,7 @@ pub fn render_settings_view(
 
     if app.settings(cx).is_some_and(|s| s.section == SettingsSection::Copilot) {
         app.ensure_copilot_fields(window, cx);
+        app.ensure_service_fields(window, cx);
     }
     let layout = app.responsive_layout(window, cx);
     let metrics = *layout.metrics();
