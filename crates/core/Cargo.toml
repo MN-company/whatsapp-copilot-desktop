@@ -34,6 +34,10 @@ wacore-binary = { workspace = true }
 # Not used by this crate: named so the backend `wacore` needs on the web is
 # enabled for the whole graph. `oxidezap-core` is the crate everything else
 # depends on, which makes it the one place that reaches all of them.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ureq = "3.5.0"
+url = "2.5.8"
+
 [target.'cfg(target_family = "wasm")'.dependencies]
 getrandom_02 = { workspace = true }
 
