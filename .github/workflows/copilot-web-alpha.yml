@@ -2,7 +2,7 @@ name: Copilot web alpha
 
 on:
   push:
-    branches: [copilot-integration]
+    branches: [copilot-integration, feature/native-services]
     paths:
       - 'crates/**'
       - 'Cargo.toml'
