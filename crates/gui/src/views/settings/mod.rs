@@ -5,6 +5,7 @@
 //! it. Edits apply live and Escape closes it.
 
 mod appearance;
+mod copilot;
 mod devices;
 mod panes;
 
@@ -47,6 +48,9 @@ pub fn render_settings_view(
     // screen where it matters most.
     app.sync_plugin_fields(window, cx);
 
+    if app.settings(cx).is_some_and(|s| s.section == SettingsSection::Copilot) {
+        app.ensure_copilot_fields(window, cx);
+    }
     let layout = app.responsive_layout(window, cx);
     let metrics = *layout.metrics();
     let entity = cx.entity().clone();
@@ -401,6 +405,7 @@ fn library_version() -> &'static str {
 
 fn description_for(section: SettingsSection) -> Option<&'static str> {
     match section {
+        SettingsSection::Copilot => Some("Private AI assistant and provider connection"),
         SettingsSection::Appearance => {
             Some(crate::tr!(PresetsWriteToTheSameThemeJsonYouCanEditByHand))
         }
@@ -431,5 +436,6 @@ fn icon_for(section: SettingsSection) -> Icon {
         SettingsSection::Storage => Icon::new(IconName::HardDrive),
         SettingsSection::Plugins => Icon::new(IconName::LayoutDashboard),
         SettingsSection::Advanced => Icon::new(IconName::Settings2),
+        SettingsSection::Copilot => Icon::new(ProductIcon::MessageSquare),
     }
 }
