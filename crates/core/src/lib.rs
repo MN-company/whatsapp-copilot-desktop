@@ -15,6 +15,7 @@
 
 pub mod base64;
 pub mod copilot_commands;
+pub mod copilot_gemini;
 pub mod copilot_rpc;
 #[cfg(not(target_family = "wasm"))]
 pub mod copilot_http;
