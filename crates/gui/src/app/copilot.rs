@@ -1,7 +1,5 @@
 //! First-party Copilot state and actions; no plugin and no WhatsApp send path.
-use gpui::{Context, Entity, WeakEntity, Window};
-#[cfg(not(target_family="wasm"))]
-use gpui::AppContext as _;
+use gpui::{AppContext as _, Context, Entity, WeakEntity, Window};
 use gpui_component::input::InputState;
 use oxidezap_core::{copilot_commands::Command, copilot_gemini as ai};
 use serde_json::Value;
@@ -105,7 +103,8 @@ impl WhatsAppApp {
         let Some(chat) = self.selected_chat_data() else { return; };
         let messages = chat.messages.iter()
             .filter(|m| m.is_text && !m.revoked && m.media.is_none() && m.system.is_none()
-                && m.poll.is_none() && m.business.is_none() && !m.is_failed())
+                && m.poll.is_none() && m.business.is_none() && !m.is_failed()
+                && !m.delivery().is_some_and(|status| !status.has_left_this_device()))
             .map(|m| (m.is_from_me,m.content.as_str()));
         let payload = match ai::payload(command,arguments,messages) {
             Ok(p) => p,
