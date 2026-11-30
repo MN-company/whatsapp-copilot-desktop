@@ -14,6 +14,7 @@ mod calls_ctl;
 pub mod chat_row;
 mod chats;
 mod commands;
+mod copilot;
 pub(crate) mod editing;
 mod events;
 pub use editing::EditMessage;
@@ -713,6 +714,7 @@ pub enum OfflineRecovery {
 /// Main application struct
 pub struct WhatsAppApp {
     body: Option<Entity<body::Body>>,
+    copilot: copilot::CopilotState,
     #[cfg(test)]
     body_renders: usize,
     /// Current application state
@@ -1602,6 +1604,7 @@ impl WhatsAppApp {
             account_jid: None,
             account_lid: None,
             settings: cx.new(|_| settings::Settings::new()),
+            copilot: Default::default(),
             status_tick: None,
             heartbeat: None,
             avatar_manager: crate::session::avatar::AvatarManager::new(),
@@ -2371,6 +2374,7 @@ impl WhatsAppApp {
     /// reappearing in the composer of the new one, ready to be sent to
     /// someone it was never written for.
     fn clear_account_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.copilot.reset();
         // The microphone and the speaker belong to the account too. This is
         // the same departure a disconnect or a logout makes — the connected
         // view is going away — and skipping it left capture running with no
@@ -3334,7 +3338,7 @@ impl WhatsAppApp {
             InputAreaEvent::SendMessage(text) => {
                 // Both Enter and the composer send button arrive here. Private
                 // commands must never enter the WhatsApp send or edit path.
-                use oxidezap_core::copilot_commands::{Command, ComposerIntent, parse};
+                use oxidezap_core::copilot_commands::{ComposerIntent, parse};
                 match parse(text) {
                     ComposerIntent::ChatText(text) => {
                         if self.edit_draft.is_some() {
@@ -3343,17 +3347,8 @@ impl WhatsAppApp {
                             self.send_message(text, cx);
                         }
                     }
-                    ComposerIntent::Private { command: Command::Help, .. } => {
-                        self.notify_user(
-                            "Private commands: /ask, /summary, /reply, /rewrite, /translate, /recall. AI connection is not yet available.",
-                            notices::Tone::Info, cx,
-                        );
-                    }
-                    ComposerIntent::Private { .. } => {
-                        self.notify_user(
-                            "Private Copilot command was not sent. AI connection is not yet available.",
-                            notices::Tone::Problem, cx,
-                        );
+                    ComposerIntent::Private { command, arguments } => {
+                        self.run_copilot_command(command, arguments, cx);
                     }
                     ComposerIntent::Rejected => {
                         self.notify_user(
