@@ -852,20 +852,33 @@ fn render_chat_area(
 fn render_ai_service_controls(app:&WhatsAppApp,jid:&str,entity:Entity<WhatsAppApp>,metrics:Metrics,cx:&App)->AnyElement{
     use oxidezap_core::copilot_services::{Operation,direct_jid};
     if !direct_jid(jid)||app.is_own_number(jid){return div().into_any_element()}
-    let config=entity.clone();let policy=entity.clone();let pause=entity.clone();let draft=entity.clone();
-    let policy_jid=jid.to_owned();let pause_jid=jid.to_owned();let draft_jid=jid.to_owned();
+    let config=entity.clone();let policy=entity.clone();let pause=entity.clone();
+    let policy_jid=jid.to_owned();let pause_jid=jid.to_owned();
     let mut row=div().flex().flex_col().gap(metrics.space_xs()).px(metrics.space_xl()).py(metrics.space_xs())
         .border_b_1().border_color(cx.theme().border)
         .child(div().flex().items_center().gap(metrics.space_xs())
             .child(div().flex_1().min_w_0().text_size(metrics.text_meta()).child(if app.service_verified(){"AI services · identity verified"}else{"AI services · not connected"}))
             .child(Button::new("ai-policy").label("AI rules").ghost().disabled(!app.service_verified()||app.service_busy())
-                .on_click(move|_,_,cx|{policy.update(cx,|app,cx|app.service_chat_action(&policy_jid,Operation::Policy(policy_jid.clone()),false,cx));}))
+                .on_click(move|_,window,cx|{policy.update(cx,|app,cx|app.open_policy_editor(&policy_jid,window,cx));}))
             .child(Button::new("ai-pause").label("Pause AI").ghost().disabled(!app.service_writes()||app.service_busy())
                 .on_click(move|_,_,cx|{pause.update(cx,|app,cx|app.service_chat_action(&pause_jid,Operation::Pause(pause_jid.clone()),true,cx));}))
-            .child(Button::new("ai-draft-mode").label("Draft only").ghost().disabled(!app.service_writes()||app.service_busy())
-                .on_click(move|_,_,cx|{draft.update(cx,|app,cx|app.service_chat_action(&draft_jid,Operation::DraftOnly(draft_jid.clone()),true,cx));}))
             .child(Button::new("ai-service-config").label("Settings").ghost()
                 .on_click(move|_,window,cx|{config.update(cx,|app,cx|app.open_copilot_settings(window,cx));})));
+    if let Some(fields)=app.policy_fields(jid){
+        let draft=entity.clone();let automatic=entity.clone();let close=entity.clone();
+        let d=jid.to_owned();let a=jid.to_owned();let z=jid.to_owned();
+        let mut form=div().flex().flex_col().gap(metrics.space_xs()).p(metrics.space_md()).rounded(metrics.radius_md()).bg(cx.theme().secondary)
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("AI conversation rules"))
+            .child(div().text_size(metrics.text_small()).child("Daily local-time window. Automatic mode may send only the exact approved reply, within the defined scope and until expiry."));
+        for (label,field) in ["Scope","Approved reply","From","Until","Timezone","Expiry with timezone offset"].into_iter().zip(fields.iter()){
+            form=form.child(div().text_size(metrics.text_meta()).child(label)).child(Input::new(field).w_full().disabled(app.service_busy()));
+        }
+        row=row.child(form.child(div().flex().gap(metrics.space_md())
+            .child(Button::new("policy-draft").label("Enable draft mode").disabled(!app.service_writes()||app.service_busy()).on_click(move|_,_,cx|{draft.update(cx,|app,cx|app.save_policy_editor(&d,false,cx));}))
+            .child(Button::new("policy-auto").label("Confirm exact automatic reply").disabled(!app.service_writes()||app.service_busy()).on_click(move|_,_,cx|{automatic.update(cx,|app,cx|app.save_policy_editor(&a,true,cx));}))
+            .child(Button::new("policy-close").label("Close").ghost().on_click(move|_,_,cx|{close.update(cx,|app,cx|app.close_policy_editor(&z,cx));}))));
+    }
+    if let Some(text)=app.service_chat_details(jid){row=row.child(div().text_size(metrics.text_small()).child(text.to_owned()));}
     if let Some(field)=app.ai_call_field(jid){
         let start=entity.clone();let close=entity.clone();let start_jid=jid.to_owned();let close_jid=jid.to_owned();
         row=row.child(div().flex().flex_col().gap(metrics.space_md()).p(metrics.space_md()).rounded(metrics.radius_md()).bg(cx.theme().secondary)
@@ -887,7 +900,7 @@ fn render_ai_service_controls(app:&WhatsAppApp,jid:&str,entity:Entity<WhatsAppAp
             .child(Button::new("ai-call-result").label("Result").ghost().disabled(app.service_busy()).on_click(move|_,_,cx|{outcome.update(cx,|app,cx|app.remote_operation(Operation::CallResult(b.clone()),false,cx));}))
             .child(Button::new("ai-call-end").label("End").outline().disabled(app.service_busy()||!app.service_writes()).on_click(move|_,_,cx|{end.update(cx,|app,cx|app.remote_operation(Operation::EndCall(c.clone()),true,cx));})));
     }
-    if app.ai_call_uncertain(){row=row.child(div().text_size(metrics.text_small()).child("A previous call request is uncertain. Check the backend operator view; no new call will be attempted automatically."));}
+    if app.ai_call_uncertain(){let check=entity.clone();let j=jid.to_owned();row=row.child(div().text_size(metrics.text_small()).child("A previous call request is uncertain. No new call will be attempted automatically.")).child(Button::new("ai-call-reconcile").label("Check previous request").ghost().disabled(app.service_busy()).on_click(move|_,_,cx|{check.update(cx,|app,cx|app.check_ai_call_request(&j,cx));}));}
     row.into_any_element()
 }
 

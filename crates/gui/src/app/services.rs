@@ -17,13 +17,16 @@ pub(super) struct Services {
     writes:bool,
     status:String,
     details:String,
+    chat_details:Option<(String,String)>,
+    policy_panel:Option<(String,Vec<Entity<InputState>>)>,
+    pending_call:Option<(String,String)>,
     consent:Option<String>,
     panel:Option<(String,Entity<InputState>)>,
     call:Option<(String,String)>,
     uncertain:bool,
 }
 impl Default for Services{
-    fn default()->Self{Self{connection:None,url:None,token:None,epoch:0,busy:false,verified:false,writes:false,status:"Not connected".into(),details:String::new(),consent:None,panel:None,call:None,uncertain:false}}
+    fn default()->Self{Self{connection:None,url:None,token:None,epoch:0,busy:false,verified:false,writes:false,status:"Not connected".into(),details:String::new(),chat_details:None,policy_panel:None,pending_call:None,consent:None,panel:None,call:None,uncertain:false}}
 }
 impl Services{pub(super) fn reset(&mut self){let epoch=self.epoch.wrapping_add(1);*self=Self::default();self.epoch=epoch;}}
 impl WhatsAppApp{
@@ -82,6 +85,23 @@ impl WhatsAppApp{
         let mut bytes=[0u8;16];if getrandom::fill(&mut bytes).is_err(){self.notify_user("Could not create a unique call request.",super::notices::Tone::Problem,cx);return}
         self.remote_operation(Operation::StartCall{chat:jid.into(),objective,request_id:api::uuid_from_bytes(bytes)},true,cx);
     }
+    pub fn service_chat_details(&self,jid:&str)->Option<&str>{self.services.chat_details.as_ref().filter(|(chat,_)|chat==jid).map(|(_,text)|text.as_str())}
+    pub fn open_policy_editor(&mut self,jid:&str,window:&mut Window,cx:&mut Context<Self>){
+        if self.selected_chat_jid().as_deref()!=Some(jid)||!api::direct_jid(jid)||!self.service_verified(){return}
+        let fields=[("Allowed subject or task",""),("Exact approved reply (leave empty for draft mode)",""),("Start HH:MM","09:00"),("End HH:MM","17:00"),("IANA timezone","UTC"),("Expires RFC3339 with offset","")].into_iter().map(|(label,value)|cx.new(|cx|InputState::new(window,cx).placeholder(label).default_value(value.to_owned()))).collect();
+        self.services.policy_panel=Some((jid.into(),fields));cx.notify();
+        self.remote_operation(Operation::Policy(jid.into()),false,cx);
+    }
+    pub fn policy_fields(&self,jid:&str)->Option<&[Entity<InputState>]>{self.services.policy_panel.as_ref().filter(|(chat,_)|chat==jid).map(|(_,fields)|fields.as_slice())}
+    pub fn close_policy_editor(&mut self,jid:&str,cx:&mut Context<Self>){if self.policy_fields(jid).is_some(){self.services.policy_panel=None;cx.notify();}}
+    pub fn save_policy_editor(&mut self,jid:&str,automatic:bool,cx:&mut Context<Self>){
+        if self.selected_chat_jid().as_deref()!=Some(jid)||!self.service_writes(){return}
+        let Some(fields)=self.policy_fields(jid) else{return};let v=fields.iter().map(|f|f.read(cx).value().trim().to_owned()).collect::<Vec<_>>();
+        self.service_chat_action(jid,Operation::ConfigurePolicy{chat:jid.into(),scope:v[0].clone(),reply:automatic.then(||v[1].clone()),start:v[2].clone(),end:v[3].clone(),timezone:v[4].clone(),expires:v[5].clone()},true,cx);
+    }
+    pub fn check_ai_call_request(&mut self,jid:&str,cx:&mut Context<Self>){
+        if let Some((chat,id))=self.services.pending_call.clone().filter(|(chat,_)|chat==jid){let _=chat;self.remote_operation(Operation::CallRequest(id),false,cx);}
+    }
     pub fn service_chat_action(&mut self,jid:&str,op:Operation,confirmed:bool,cx:&mut Context<Self>){
         if self.selected_chat_jid().as_deref()==Some(jid){self.remote_operation(op,confirmed,cx)}
     }
@@ -91,7 +111,10 @@ impl WhatsAppApp{
         if self.account_jid()!=Some(connection.owner.as_str()) {self.services.reset();cx.notify();return}
         if !matches!(operation,Operation::Session)&&!self.services.verified{return}
         if operation.mutates()&&!self.service_writes(){return}
-        let body=match operation.envelope(&connection.owner,confirmed){Ok(v)=>v,Err(e)=>{self.services.details=e.into();cx.notify();return}};
+        let target=match &operation{Operation::Policy(j)|Operation::ReplyEvents(j)|Operation::Pause(j)=>Some(j.clone()),Operation::ConfigurePolicy{chat,..}|Operation::StartCall{chat,..}=>Some(chat.clone()),Operation::CallRequest(_)=>self.services.pending_call.as_ref().map(|(j,_)|j.clone()),Operation::CallStatus(_)|Operation::CallResult(_)|Operation::EndCall(_)=>self.services.call.as_ref().map(|(j,_)|j.clone()),_=>None};
+        let body=match operation.envelope(&connection.owner,confirmed){Ok(v)=>v,Err(e)=>{self.services.details=e.into();if let Some(j)=target{self.services.chat_details=Some((j,e.into()));}cx.notify();return}};
+        if let Operation::StartCall{chat,request_id,..}=&operation{self.services.pending_call=Some((chat.clone(),request_id.clone()));}
+        if let Some(j)=target.as_ref(){self.services.chat_details=Some((j.clone(),"Request in progress…".into()));}
         let epoch=self.services.epoch;
         self.services.busy=true;
         self.services.details="Request in progress…".into();cx.notify();
@@ -114,8 +137,13 @@ impl WhatsAppApp{
                         }
                         if let Operation::StartCall{chat,..}=&operation{
                             if let Some(id)=data["call_id"].as_str().filter(|s|!s.is_empty()){
-                                app.services.call=Some((chat.clone(),id.into()));
+                                app.services.call=Some((chat.clone(),id.into()));app.services.pending_call=None;app.services.uncertain=false;
                             }else{app.services.uncertain=true;}
+                        }
+                        if matches!(operation,Operation::CallRequest(_)){
+                            if let Some(id)=data.pointer("/operation/remote_id").and_then(Value::as_str).filter(|s|!s.is_empty()){
+                                if let Some((chat,_))=app.services.pending_call.take(){app.services.call=Some((chat,id.into()));app.services.uncertain=false;}
+                            }
                         }
                         if matches!(operation,Operation::CallStatus(_)|Operation::CallResult(_)){
                             let state=data.pointer("/call/state").or_else(||data.get("state")).and_then(Value::as_str);
@@ -125,11 +153,13 @@ impl WhatsAppApp{
                             app.services.consent=data["authorization_url"].as_str().filter(|s|s.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")).map(str::to_owned);
                         }
                         app.services.details=summarize(&operation,&data);
+                        if let Some(j)=target.as_ref(){app.services.chat_details=Some((j.clone(),app.services.details.clone()));}
                     }
                     Err(e)=>{
                         if matches!(operation,Operation::Session){app.services.connection=None;app.services.verified=false;app.services.writes=false;app.services.status="Connection failed".into();}
                         if matches!(operation,Operation::StartCall{..}){app.services.uncertain=true;}
                         app.services.details=e.into();
+                        if let Some(j)=target.as_ref(){app.services.chat_details=Some((j.clone(),e.into()));}
                     }
                 }
                 cx.notify();
@@ -149,9 +179,10 @@ fn summarize(op:&Operation,v:&Value)->String{
         Operation::GoogleCalendar=>format!("Google Calendar configured: {} · connected: {} · provider verified: {}",flag("configured"),flag("connected"),flag("provider_verified")),
         Operation::GoogleConnect=>"Complete consent with Google; the service is not connected until the callback succeeds.".into(),
         Operation::Activity=>v["events"].as_array().map(|rows|rows.iter().take(30).map(|r|format!("{} · {} · {}",r["created_ms"],r["kind"].as_str().unwrap_or("event"),r["state"].as_str().unwrap_or("unknown"))).collect::<Vec<_>>().join("\n")).unwrap_or_else(||"Activity unavailable".into()),
-        Operation::Policy(_)|Operation::Pause(_)|Operation::DraftOnly(_)=>format!("Mode: {} · paused: {} · worker enabled: {} · expiry: {}",field("mode"),flag("paused"),flag("automatic_worker_enabled"),v["expires_at"]),
+        Operation::Policy(_)|Operation::Pause(_)|Operation::ConfigurePolicy{..}=>format!("Mode: {} · paused: {} · worker enabled: {} · expiry: {}",field("mode"),flag("paused"),flag("automatic_worker_enabled"),v["expires_at"]),
         Operation::StartCall{..}=>format!("Call offer: {} · media verified: {}. An offer is not an answered call.",field("state"),flag("media_verified")),
         Operation::CallStatus(_)|Operation::CallResult(_)=>format!("Call state: {} · media verified: {}",v.pointer("/call/state").or_else(||v.get("state")).and_then(Value::as_str).unwrap_or("unknown"),flag("media_verified")),
+        Operation::CallRequest(_)=>format!("Dispatch state: {}. If unknown, no automatic retry.",v.pointer("/operation/state").and_then(Value::as_str).unwrap_or("unknown")),
         Operation::EndCall(_)=>"Termination requested; check call status to verify.".into(),
         Operation::ReplyEvents(_)=>format!("{} events returned. No new message was sent by this request.",v["events"].as_array().map(Vec::len).unwrap_or(0)),
     }

@@ -22,13 +22,13 @@ pub fn uuid_from_bytes(mut bytes:[u8;16])->String{
 #[derive(Clone,Debug)]
 pub enum Operation {
     Session, Runtime, Voice, Outbound, AppleCalendar, GoogleCalendar, Activity,
-    Policy(String), ReplyEvents(String), Pause(String), DraftOnly(String),
+    Policy(String), ReplyEvents(String), Pause(String), ConfigurePolicy{chat:String,scope:String,reply:Option<String>,expires:String,start:String,end:String,timezone:String},
     StartCall{chat:String,objective:String,request_id:String},
-    CallStatus(String), CallResult(String), EndCall(String),
+    CallStatus(String), CallResult(String), EndCall(String), CallRequest(String),
     GoogleConnect, AppleProbe,
 }
 impl Operation{
-    pub fn mutates(&self)->bool{matches!(self,Self::Pause(_)|Self::DraftOnly(_)|Self::StartCall{..}|Self::EndCall(_)|Self::GoogleConnect|Self::AppleProbe)}
+    pub fn mutates(&self)->bool{matches!(self,Self::Pause(_)|Self::ConfigurePolicy{..}|Self::StartCall{..}|Self::EndCall(_)|Self::GoogleConnect|Self::AppleProbe)}
     pub fn envelope(&self,owner:&str,confirmed:bool)->Result<Value,&'static str>{
         if owner.is_empty()||owner.len()>128||!owner.contains('@')||owner.chars().any(char::is_whitespace){
             return Err("No verified local WhatsApp identity.");
@@ -41,11 +41,16 @@ impl Operation{
             Self::AppleCalendar=>("apple_calendar",json!({})),Self::GoogleCalendar=>("google_calendar",json!({})),Self::Activity=>("activity",json!({"limit":30})),
             Self::Policy(j)=>("policy",json!({"chat_jid":exact(j)?})),Self::ReplyEvents(j)=>("reply_events",json!({"chat_jid":exact(j)?,"limit":20})),
             Self::Pause(j)=>("policy_update",json!({"chat_jid":exact(j)?,"changes":{"paused":true}})),
-            Self::DraftOnly(j)=>("policy_update",json!({"chat_jid":exact(j)?,"changes":{"mode":"draft","paused":false,"allow_freeform":false}})),
+            Self::ConfigurePolicy{chat,scope,reply,expires,start,end,timezone}=>{
+                let clock=|s:&str|s.len()==5&&s.as_bytes()[2]==b':'&&s.bytes().enumerate().all(|(i,b)|i==2||b.is_ascii_digit())&&s[..2].parse::<u8>().is_ok_and(|h|h<24)&&s[3..].parse::<u8>().is_ok_and(|m|m<60);
+                if scope.trim().is_empty()||scope.len()>2000||!clock(start)||!clock(end)||start==end||timezone.trim().is_empty()||expires.trim().is_empty()||reply.as_ref().is_some_and(|s|s.trim().is_empty()||s.len()>1000){return Err("Specify scope, valid times, timezone, expiry and an exact reply for automatic mode.")}
+                ("policy_update",json!({"chat_jid":exact(chat)?,"changes":{"mode":if reply.is_some(){"automatic"}else{"draft"},"paused":false,"scope":scope,"approved_replies":reply.iter().collect::<Vec<_>>(),"allow_freeform":false,"confirmed_by_user":true,"expires_at":expires,"active_window":{"start":start,"end":end,"timezone":timezone,"days":[1,2,3,4,5,6,7]}}}))
+            },
             Self::StartCall{chat,objective,request_id}=>{
                 if objective.trim().is_empty()||objective.len()>1000||request_id.len()!=36{return Err("An objective and a unique request ID are required.")}
                 ("start_call",json!({"recipient":exact(chat)?,"objective":objective,"request_id":request_id,"max_duration_seconds":120}))
             },
+            Self::CallRequest(id)=>("call_request",json!({"kind":"call","id":call_id(id)?})),
             Self::CallStatus(id)=>("call_status",json!({"call_id":call_id(id)?})),
             Self::CallResult(id)=>("call_result",json!({"call_id":call_id(id)?})),
             Self::EndCall(id)=>("end_call",json!({"call_id":call_id(id)?})),
@@ -66,6 +71,7 @@ pub fn decode(v:Value)->Result<Value,&'static str>{
     #[test]fn group_rejected(){assert!(Operation::Policy("1@g.us".into()).envelope("2@s.whatsapp.net",false).is_err());}
     #[test]fn pause_only(){let v=Operation::Pause("1@s.whatsapp.net".into()).envelope("2@s.whatsapp.net",true).unwrap();assert_eq!(v["arguments"]["changes"],json!({"paused":true}));}
     #[test]fn no_call_context_or_send(){let v=Operation::StartCall{chat:"1@s.whatsapp.net".into(),objective:"Ask for a time".into(),request_id:uuid_from_bytes([9;16])}.envelope("2@s.whatsapp.net",true).unwrap();assert_eq!(v["operation"],"start_call");assert!(v["arguments"].get("read_context").is_none());}
+    #[test]fn policy_has_explicit_scope_and_window(){let op=Operation::ConfigurePolicy{chat:"1@s.whatsapp.net".into(),scope:"Office time".into(),reply:Some("Tomorrow".into()),expires:"2099-12-01T10:00:00Z".into(),start:"09:00".into(),end:"17:00".into(),timezone:"Europe/Rome".into()};let v=op.envelope("2@s.whatsapp.net",true).unwrap();assert_eq!(v["arguments"]["changes"]["allow_freeform"],false);assert_eq!(v["arguments"]["changes"]["confirmed_by_user"],true);assert_eq!(v["arguments"]["changes"]["active_window"]["start"],"09:00");}
     #[test]fn unique_id_format(){assert_eq!(uuid_from_bytes([0;16]),"00000000-0000-4000-8000-000000000000");}
     #[test]fn reject_uncertain(){assert!(decode(json!({"ok":false})).is_err());assert!(decode(json!({"ok":true})).is_err());}
 }
