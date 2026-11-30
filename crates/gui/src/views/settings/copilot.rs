@@ -35,5 +35,5 @@ pub fn render(app:&WhatsAppApp, entity:Entity<WhatsAppApp>, metrics:Metrics, cx:
         body=body.child(Button::new("copilot-disconnect").label("Disconnect").outline()
             .on_click(move |_,_,cx| {disconnect.update(cx,|app,cx|app.disconnect_copilot(cx));}));
     }
-    body.into_any_element()
+    body.child(super::services::render(app,entity,metrics,cx)).into_any_element()
 }
