@@ -27,3 +27,12 @@ The new CI workflow compiles the fork and publishes a source-specific web prerel
 4. Implement provider setup and rule controls with fail-closed permissions; use mock services in CI.
 5. Connect call/activity controls to backend; no real calls, messages, or calendar writes in automated tests.
 6. Verify account isolation, credential redaction, reconnect, event ordering, upstream license notices, and signing/notarization for macOS distribution. Unofficial protocol risks remain; no anti-ban guarantee.
+
+
+## Scoped native services branch
+
+The client includes first-party backend connection settings, account identity handshake, a native call objective form, call status/end and uncertain-request reconciliation, explicit per-chat draft/approved-response modes, recurring daily time windows, provider status and an activity readout. These are implemented in source on feature/native-services, not released.
+
+The server-side adapter is developed separately in the existing backend repository. It must be deployed and provisioned with a **separate** dedicated token and owner identity and a single exact HTTPS origin; the operator or MCP token is not accepted. Writes remain disabled until a distinct server flag is enabled. No credentials in public source or browser storage. The existing production backend remains unchanged.
+
+Acceptance gates: full desktop and WASM builds; fixture-based UI tests (including existing drafts and chat/account switching); no-call identity and provider checks against an isolated backend; negative CORS/auth/account tests; policy window enforcement including DST and overnight; no unintended sends or calls. Only then publish a verified client artifact. Calendar writes, incoming AI call answer, persistent semantic memory and full MCP parity are not delivered by this branch.
