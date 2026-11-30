@@ -3332,10 +3332,35 @@ impl WhatsAppApp {
     ) {
         match event {
             InputAreaEvent::SendMessage(text) => {
-                if self.edit_draft.is_some() {
-                    self.save_message_edit(text, window, cx);
-                } else {
-                    self.send_message(text, cx);
+                // Both Enter and the composer send button arrive here. Private
+                // commands must never enter the WhatsApp send or edit path.
+                use oxidezap_core::copilot_commands::{Command, ComposerIntent, parse};
+                match parse(text) {
+                    ComposerIntent::ChatText(text) => {
+                        if self.edit_draft.is_some() {
+                            self.save_message_edit(text, window, cx);
+                        } else {
+                            self.send_message(text, cx);
+                        }
+                    }
+                    ComposerIntent::Private { command: Command::Help, .. } => {
+                        self.notify_user(
+                            "Private commands: /ask, /summary, /reply, /rewrite, /translate, /recall. AI connection is not yet available.",
+                            notices::Tone::Info, cx,
+                        );
+                    }
+                    ComposerIntent::Private { .. } => {
+                        self.notify_user(
+                            "Private Copilot command was not sent. AI connection is not yet available.",
+                            notices::Tone::Problem, cx,
+                        );
+                    }
+                    ComposerIntent::Rejected => {
+                        self.notify_user(
+                            "Invalid private command. Type /help or use // for a literal slash.",
+                            notices::Tone::Problem, cx,
+                        );
+                    }
                 }
             }
             InputAreaEvent::LoadPickerMedia(tab) => self.load_picker_media(*tab, input_area, cx),
