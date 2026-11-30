@@ -358,13 +358,13 @@ fn render_actions(
         .when(callable && layout.show_call_buttons(), |el| {
             el.child(
                 action(
-                    "voice-call",
+                    "ai-call",
                     ProductIcon::Phone.into(),
-                    crate::tr!(VoiceCall),
+                    "Chiama AI",
                 )
                 .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    call_entity.update(cx, |app, cx| app.start_call(call_jid.clone(), false, cx));
+                .on_click(move |_, window, cx| {
+                    call_entity.update(cx, |app, cx| app.open_ai_call(&call_jid,window,cx));
                 }),
             )
             .child(
@@ -441,10 +441,10 @@ fn render_overflow_menu(
         }
         menu.separator()
             .item(
-                PopupMenuItem::new(crate::tr!(VoiceCall))
+                PopupMenuItem::new("Chiama AI")
                     .icon(Icon::from(ProductIcon::Phone))
-                    .on_click(move |_, _window, cx| {
-                        call_entity.update(cx, |app, cx| app.start_call(jid.clone(), false, cx));
+                    .on_click(move |_, window, cx| {
+                        call_entity.update(cx, |app, cx| app.open_ai_call(&jid,window,cx));
                     }),
             )
             .item(
