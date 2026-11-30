@@ -71,6 +71,32 @@ impl CopilotClient {
     }
 }
 
+
+/// Direct personal-provider mode. Only a fixed Google endpoint may receive
+/// the session's user-supplied key. No credentials enter logs or the URL.
+pub fn gemini_generate(key: &str, model: &str, payload: &Value) -> Result<String, &'static str> {
+    use crate::copilot_gemini::{endpoint, valid_key, decode};
+    if !valid_key(key) { return Err("Invalid Gemini key."); }
+    let endpoint = endpoint(model).ok_or("Invalid Gemini model.")?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .max_redirects(0)
+        .proxy(None)
+        .build().into();
+    let mut response = agent.post(endpoint.as_str())
+        .header("x-goog-api-key", key)
+        .header("Content-Type", "application/json")
+        .send(payload.to_string().as_bytes())
+        .map_err(|_| "Gemini request failed. Check key, model and quota.")?;
+    if !response.status().is_success() {
+        return Err("Gemini request failed. Check key, model and quota.");
+    }
+    let body = response.body_mut().with_config().limit(512 * 1024)
+        .read_to_string().map_err(|_| "Gemini response unavailable.")?;
+    let value = serde_json::from_str(&body).map_err(|_| "Invalid Gemini response.")?;
+    decode(&value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
