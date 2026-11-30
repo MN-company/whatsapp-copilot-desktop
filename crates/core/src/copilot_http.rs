@@ -97,6 +97,18 @@ pub fn gemini_generate(key: &str, model: &str, payload: &Value) -> Result<String
     decode(&value)
 }
 
+
+pub fn service_request(endpoint: &str, token: &str, payload: &Value) -> Result<Value, &'static str> {
+    use crate::copilot_services as api;
+    if !api::valid_token(token)||api::endpoint(endpoint).as_deref()!=Ok(endpoint){return Err("Invalid service configuration.")}
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).max_redirects(0).proxy(None).build().into();
+    let mut response=agent.post(endpoint).header("Authorization",format!("Bearer {token}")).header("Content-Type","application/json")
+        .send(payload.to_string().as_bytes()).map_err(|_|"Service unavailable. No automatic retry.")?;
+    if !response.status().is_success(){return Err("Service rejected request. No automatic retry.")}
+    let body=response.body_mut().with_config().limit(512*1024).read_to_string().map_err(|_|"Service response unavailable.")?;
+    api::decode(serde_json::from_str(&body).map_err(|_|"Malformed service response.")?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
