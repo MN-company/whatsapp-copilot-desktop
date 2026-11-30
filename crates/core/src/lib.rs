@@ -14,6 +14,7 @@
 //! - `UiEvent`: Events for UI updates
 
 pub mod base64;
+pub mod copilot_commands;
 /// Synthetic chats and messages the tests above this crate share. Off unless
 /// asked for, so nothing an embedder links carries it.
 #[cfg(any(test, feature = "fixtures"))]
