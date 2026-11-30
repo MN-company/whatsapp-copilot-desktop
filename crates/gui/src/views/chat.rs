@@ -814,6 +814,9 @@ fn render_chat_area(
                         cx,
                     )
                 }))
+                .when(selection_bar.is_none(), |el| {
+                    el.child(render_copilot_bar(&chat.jid, entity.clone(), metrics, cx))
+                })
                 .map(|el| {
                     if let Some(bar) = selection_bar {
                         el.child(bar)
@@ -833,6 +836,46 @@ fn render_chat_area(
                 })
             }
         })
+}
+
+
+fn render_copilot_bar(jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+    use oxidezap_core::copilot_commands::Command;
+    let app=entity.read(cx);
+    let result=app.copilot_result(jid).map(str::to_owned);
+    let busy=app.copilot_busy();
+    let config=entity.clone();
+    let summary=entity.clone();
+    let draft=entity.clone();
+    let close=entity.clone();
+    let jid=jid.to_owned();
+    let mut panel=div().flex().flex_col().flex_shrink_0()
+        .bg(cx.theme().background).border_t_1().border_color(cx.theme().border)
+        .px(metrics.space_xl()).py(metrics.space_xs())
+        .child(div().flex().items_center().gap(metrics.space_xs())
+            .child(div().flex_1().min_w_0().text_size(metrics.text_meta()).text_color(cx.theme().muted_foreground)
+                .child("Copilot · private · /help"))
+            .child(Button::new("copilot-summary").label("Summary").ghost().disabled(busy)
+                .on_click(move |_,_,cx|{summary.update(cx,|app,cx|app.run_copilot_command(Command::Summary,"",cx));}))
+            .child(Button::new("copilot-reply").label("Draft reply").ghost().disabled(busy)
+                .on_click(move |_,_,cx|{draft.update(cx,|app,cx|app.run_copilot_command(Command::Reply,"",cx));}))
+            .child(Button::new("copilot-settings").label("AI settings").ghost()
+                .on_click(move |_,window,cx|{config.update(cx,|app,cx|app.open_copilot_settings(window,cx));})));
+    if let Some(text)=result{
+        let copy=text.clone();
+        panel=panel.child(div().flex().flex_col().gap(metrics.space_xs()).p(metrics.space_md())
+            .rounded(metrics.radius_md()).bg(cx.theme().secondary)
+            .child(div().id("copilot-private-result").max_h(gpui::px(200.))
+                .overflow_y_scroll().text_size(metrics.text_secondary()).text_color(cx.theme().foreground)
+                .child(text))
+            .child(div().flex().items_center().gap(metrics.space_md())
+                .child(div().flex_1().text_size(metrics.text_micro()).text_color(cx.theme().muted_foreground).child("Only visible to you · not sent"))
+                .child(Button::new("copilot-copy").label("Copy").ghost().disabled(busy)
+                    .on_click(move |_,_,cx|cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))))
+                .child(Button::new("copilot-dismiss").label("Dismiss").ghost().disabled(busy)
+                    .on_click(move |_,_,cx|{close.update(cx,|app,cx|app.clear_copilot_result(&jid,cx));}))));
+    }
+    panel.into_any_element()
 }
 
 /// What replaces the composer while the app is read-only.
