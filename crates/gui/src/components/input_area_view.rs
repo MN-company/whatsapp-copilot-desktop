@@ -355,7 +355,7 @@ impl InputAreaView {
     /// Accept a generated draft only into an empty, ordinary composer.
     /// No send event is emitted. Slash-prefixed drafts require a literal escape.
     pub fn insert_private_draft(&mut self,text:&str,window:&mut Window,cx:&mut Context<Self>)->bool {
-        if self.editing || self.edit_pending || self.is_recording || !self.input.read(cx).text().trim().is_empty() { return false; }
+        if self.editing || self.edit_pending || self.is_recording || !self.input.read(cx).text().to_string().is_empty() { return false; }
         let text=oxidezap_core::copilot_commands::escape_literal(text);
         self.swap_text(&text,window,cx);
         true
