@@ -29,8 +29,11 @@ pub fn render(app:&WhatsAppApp, entity:Entity<WhatsAppApp>, metrics:Metrics, cx:
             .child(div().flex().gap(metrics.space_md())
                 .child(Button::new("copilot-connect").label("Connect and test").disabled(app.copilot_busy())
                     .on_click(move |_,_,cx| {save.update(cx,|app,cx|app.configure_copilot(cx));}))
-                .child(Button::new("copilot-disconnect").label("Disconnect").outline().disabled(!app.copilot_connected())
-                    .on_click(move |_,_,cx| {disconnect.update(cx,|app,cx|app.disconnect_copilot(cx));})));
+                );
+    }
+    if app.copilot_connected() {
+        body=body.child(Button::new("copilot-disconnect").label("Disconnect").outline()
+            .on_click(move |_,_,cx| {disconnect.update(cx,|app,cx|app.disconnect_copilot(cx));}));
     }
     body.into_any_element()
 }

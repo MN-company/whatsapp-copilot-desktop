@@ -16,11 +16,12 @@ pub(super) struct CopilotState {
     busy: bool,
     // These are private view state, not ChatMessage or persistent history.
     result: Option<(String, String)>,
+    result_is_draft: bool,
 }
 impl Default for CopilotState {
     fn default() -> Self {
         Self { key: None, model: ai::DEFAULT_MODEL.into(), key_input: None, model_input: None,
-            status: "Not connected".into(), serial: 0, busy: false, result: None }
+            status: "Not connected".into(), serial: 0, busy: false, result: None, result_is_draft: false }
     }
 }
 impl CopilotState {
@@ -32,7 +33,7 @@ impl CopilotState {
 }
 impl WhatsAppApp {
     pub fn ensure_copilot_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.copilot.key_input.is_none() {
+        if self.copilot.key_input.is_none() && self.copilot.key.is_none() {
             self.copilot.key_input = Some(cx.new(|cx| InputState::new(window,cx)
                 .masked(true).placeholder("Personal Gemini API key")));
         }
@@ -50,9 +51,27 @@ impl WhatsAppApp {
     pub fn copilot_result(&self, jid: &str) -> Option<&str> {
         self.copilot.result.as_ref().filter(|(chat,_)| chat == jid).map(|(_,text)|text.as_str())
     }
+    pub fn copilot_result_is_draft(&self, jid: &str) -> bool {
+        self.copilot.result_is_draft && self.copilot_result(jid).is_some()
+    }
+    pub fn run_copilot_for_chat(&mut self, jid: &str, command: Command, arguments: &str, cx: &mut Context<Self>) {
+        if self.selected_chat_jid().as_deref() == Some(jid) {
+            self.run_copilot_command(command, arguments, cx);
+        }
+    }
+    pub fn insert_copilot_draft(&mut self, jid: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_chat_jid().as_deref() != Some(jid) || !self.can_send()
+            || self.copilot.busy || !self.copilot_result_is_draft(jid) || self.edit_draft.is_some() { return; }
+        let Some(text) = self.copilot_result(jid).map(str::to_owned) else { return; };
+        let Some(input) = self.input_area() else { return; };
+        let inserted = input.update(cx, |input,cx| input.insert_private_draft(&text,window,cx));
+        if inserted { self.clear_copilot_result(jid,cx); }
+        else { self.notify_user("The composer already contains a draft or is busy. Copy the AI text instead.",super::notices::Tone::Problem,cx); }
+    }
     pub fn clear_copilot_result(&mut self, jid: &str, cx: &mut Context<Self>) {
         if self.copilot.result.as_ref().is_some_and(|(chat,_)|chat==jid) {
             self.copilot.result=None;
+            self.copilot.result_is_draft=false;
             cx.notify();
         }
     }
@@ -76,7 +95,7 @@ impl WhatsAppApp {
         self.copilot.key = Some(key.clone());
         self.copilot.model = model.clone();
         self.copilot.status = "Testing Gemini with synthetic text…".into();
-        self.run_copilot(None,key,model,ai::probe(),cx);
+        self.run_copilot(None,false,key,model,ai::probe(),cx);
     }
     pub fn open_copilot_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_settings(window,cx);
@@ -84,7 +103,8 @@ impl WhatsAppApp {
     }
     pub fn run_copilot_command(&mut self, command: Command, arguments: &str, cx: &mut Context<Self>) {
         let Some(jid) = self.selected_chat_jid() else { return; };
-        if self.copilot.busy { return; }
+        if self.copilot.busy { self.notify_user("Copilot is already processing a request.",super::notices::Tone::Info,cx); return; }
+        self.copilot.result_is_draft=false;
         if command == Command::Help {
             self.copilot.result = Some((jid,"Private commands: /ask question, /summary, /reply instruction, /rewrite instruction, /translate language. /recall requires the future memory service. // sends a literal slash. Nothing here is sent to WhatsApp.".into()));
             cx.notify();
@@ -115,9 +135,9 @@ impl WhatsAppApp {
             }
         };
         self.copilot.result = Some((jid.clone(),"Gemini is processing the loaded text…".into()));
-        self.run_copilot(Some(jid),key,self.copilot.model.clone(),payload,cx);
+        self.run_copilot(Some(jid),matches!(command,Command::Reply|Command::Rewrite),key,self.copilot.model.clone(),payload,cx);
     }
-    fn run_copilot(&mut self, chat: Option<String>, key: String, model: String, payload: Value, cx: &mut Context<Self>) {
+    fn run_copilot(&mut self, chat: Option<String>, draft: bool, key: String, model: String, payload: Value, cx: &mut Context<Self>) {
         self.copilot.serial = self.copilot.serial.wrapping_add(1);
         let serial = self.copilot.serial;
         self.copilot.busy = true;
@@ -141,6 +161,7 @@ impl WhatsAppApp {
                         };
                     }
                     Some(jid) => {
+                        app.copilot.result_is_draft = draft && result.is_ok();
                         app.copilot.result=Some((jid,match result {
                             Ok(text)=>text,
                             Err(e)=>format!("Copilot: {e}")

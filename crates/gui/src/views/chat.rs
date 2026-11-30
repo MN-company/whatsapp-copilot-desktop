@@ -370,6 +370,7 @@ pub fn render_connected_view(
                         is_own_number,
                         plugin_actions,
                         plugin_composer,
+                        copilot_bar: selected_chat.map(|chat| render_copilot_bar(app, &chat.jid, entity.clone(), *layout.metrics(), cx)),
                         selection_bar: selected_jid
                             .as_deref()
                             .and_then(|jid| app.selection_in(jid))
@@ -719,6 +720,7 @@ struct ChatAreaProps<'a> {
     /// case.
     plugin_actions: Vec<gpui::AnyElement>,
     plugin_composer: Option<AnyElement>,
+    copilot_bar: Option<AnyElement>,
     /// The bar that replaces the composer while messages are being selected.
     selection_bar: Option<AnyElement>,
     media: Option<std::sync::Arc<dyn crate::session::MediaCache>>,
@@ -745,6 +747,7 @@ fn render_chat_area(
         is_own_number,
         plugin_actions,
         plugin_composer,
+        copilot_bar,
         selection_bar,
         media,
     } = props;
@@ -815,7 +818,7 @@ fn render_chat_area(
                     )
                 }))
                 .when(selection_bar.is_none(), |el| {
-                    el.child(render_copilot_bar(&chat.jid, entity.clone(), metrics, cx))
+                    el.children(copilot_bar)
                 })
                 .map(|el| {
                     if let Some(bar) = selection_bar {
@@ -839,11 +842,15 @@ fn render_chat_area(
 }
 
 
-fn render_copilot_bar(jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+fn render_copilot_bar(app: &WhatsAppApp, jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
     use oxidezap_core::copilot_commands::Command;
-    let app=entity.read(cx);
     let result=app.copilot_result(jid).map(str::to_owned);
     let busy=app.copilot_busy();
+    let is_draft=app.copilot_result_is_draft(jid);
+    let insert=entity.clone();
+    let summary_jid=jid.to_owned();
+    let draft_jid=jid.to_owned();
+    let insert_jid=jid.to_owned();
     let config=entity.clone();
     let summary=entity.clone();
     let draft=entity.clone();
@@ -856,9 +863,9 @@ fn render_copilot_bar(jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, 
             .child(div().flex_1().min_w_0().text_size(metrics.text_meta()).text_color(cx.theme().muted_foreground)
                 .child("Copilot · private · /help"))
             .child(Button::new("copilot-summary").label("Summary").ghost().disabled(busy)
-                .on_click(move |_,_,cx|{summary.update(cx,|app,cx|app.run_copilot_command(Command::Summary,"",cx));}))
+                .on_click(move |_,_,cx|{summary.update(cx,|app,cx|app.run_copilot_for_chat(&summary_jid,Command::Summary,"",cx));}))
             .child(Button::new("copilot-reply").label("Draft reply").ghost().disabled(busy)
-                .on_click(move |_,_,cx|{draft.update(cx,|app,cx|app.run_copilot_command(Command::Reply,"",cx));}))
+                .on_click(move |_,_,cx|{draft.update(cx,|app,cx|app.run_copilot_for_chat(&draft_jid,Command::Reply,"",cx));}))
             .child(Button::new("copilot-settings").label("AI settings").ghost()
                 .on_click(move |_,window,cx|{config.update(cx,|app,cx|app.open_copilot_settings(window,cx));})));
     if let Some(text)=result{
@@ -870,6 +877,8 @@ fn render_copilot_bar(jid: &str, entity: Entity<WhatsAppApp>, metrics: Metrics, 
                 .child(text))
             .child(div().flex().items_center().gap(metrics.space_md())
                 .child(div().flex_1().text_size(metrics.text_micro()).text_color(cx.theme().muted_foreground).child("Only visible to you · not sent"))
+                .when(is_draft, |row| row.child(Button::new("copilot-insert").label("Use draft").ghost().disabled(busy || !app.can_send())
+                    .on_click(move |_,window,cx|{insert.update(cx,|app,cx|app.insert_copilot_draft(&insert_jid,window,cx));})))
                 .child(Button::new("copilot-copy").label("Copy").ghost().disabled(busy)
                     .on_click(move |_,_,cx|cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))))
                 .child(Button::new("copilot-dismiss").label("Dismiss").ghost().disabled(busy)

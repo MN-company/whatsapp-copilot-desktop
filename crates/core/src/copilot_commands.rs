@@ -9,6 +9,15 @@ pub enum ComposerIntent<'a> {
     Private { command: Command, arguments: &'a str },
     Rejected,
 }
+/// While composing a private command, do not emit typing presence.
+pub fn is_private_prefix(input: &str) -> bool {
+    let text=input.trim_start();
+    text.starts_with('/') && !text.starts_with("//")
+}
+/// Generated draft text must remain literal if it starts with a slash.
+pub fn escape_literal(input: &str) -> String {
+    if input.trim_start().starts_with('/') { format!("/{}",input.trim_start()) } else { input.to_owned() }
+}
 pub fn parse(input: &str) -> ComposerIntent<'_> {
     let candidate = input.trim_start();
     if candidate.starts_with("//") {
@@ -38,6 +47,8 @@ pub fn parse(input: &str) -> ComposerIntent<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn typing_privacy() { assert!(is_private_prefix("  /sum")); assert!(!is_private_prefix("//ask")); assert!(!is_private_prefix("hello")); }
+    #[test] fn generated_slashes_are_literal() { for t in ["/ask hi","//foo","/","hello"] { let escaped=escape_literal(t); assert_eq!(parse(&escaped),ComposerIntent::ChatText(t)); } }
     #[test] fn regular_message() { assert_eq!(parse("ciao /ask"), ComposerIntent::ChatText("ciao /ask")); }
     #[test] fn private_summary() { assert_eq!(parse("/summary"), ComposerIntent::Private { command: Command::Summary, arguments: "" }); }
     #[test] fn private_question() { assert_eq!(parse("  /ask   quando ci vediamo?"), ComposerIntent::Private { command: Command::Ask, arguments: "quando ci vediamo?" }); }

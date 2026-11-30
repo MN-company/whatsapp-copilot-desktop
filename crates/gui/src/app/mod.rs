@@ -3348,7 +3348,10 @@ impl WhatsAppApp {
                         }
                     }
                     ComposerIntent::Private { command, arguments } => {
-                        self.run_copilot_command(command, arguments, cx);
+                        if self.edit_draft.is_some() {
+                            input_area.update(cx, |view,cx| { view.swap_text(text,window,cx); });
+                            self.notify_user("Finish or cancel the edit before asking Copilot.",notices::Tone::Info,cx);
+                        } else { self.run_copilot_command(command, arguments, cx); }
                     }
                     ComposerIntent::Rejected => {
                         self.notify_user(

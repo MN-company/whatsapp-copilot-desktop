@@ -257,6 +257,11 @@ impl InputAreaView {
     /// Handle a keystroke - updates typing state
     /// Does NOT call cx.notify() to avoid triggering parent re-renders
     fn on_keystroke(&mut self, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text().to_string();
+        if text.trim().is_empty() || oxidezap_core::copilot_commands::is_private_prefix(&text) {
+            self.stop_typing_internal(cx);
+            return;
+        }
         let now = Instant::now();
 
         match self.typing_state {
@@ -345,6 +350,15 @@ impl InputAreaView {
             state.set_value(crate::emoji::content(new_text), window, cx);
         });
         old
+    }
+
+    /// Accept a generated draft only into an empty, ordinary composer.
+    /// No send event is emitted. Slash-prefixed drafts require a literal escape.
+    pub fn insert_private_draft(&mut self,text:&str,window:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.editing || self.edit_pending || self.is_recording || !self.input.read(cx).text().trim().is_empty() { return false; }
+        let text=oxidezap_core::copilot_commands::escape_literal(text);
+        self.swap_text(&text,window,cx);
+        true
     }
 
     /// Read, trim-check, clear and emit the composed message (Enter and the
