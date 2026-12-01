@@ -68,6 +68,7 @@ impl WhatsAppApp {
         if inserted { self.clear_copilot_result(jid,cx); }
         else { self.notify_user("The composer already contains a draft or is busy. Copy the AI text instead.",super::notices::Tone::Problem,cx); }
     }
+    pub(super) fn set_private_service_result(&mut self,jid:String,text:String,draft:bool,cx:&mut Context<Self>){self.copilot.result=Some((jid,text));self.copilot.result_is_draft=draft;cx.notify();}
     pub fn clear_copilot_result(&mut self, jid: &str, cx: &mut Context<Self>) {
         if self.copilot.result.as_ref().is_some_and(|(chat,_)|chat==jid) {
             self.copilot.result=None;
@@ -103,17 +104,25 @@ impl WhatsAppApp {
     }
     pub fn run_copilot_command(&mut self, command: Command, arguments: &str, cx: &mut Context<Self>) {
         let Some(jid) = self.selected_chat_jid() else { return; };
-        if self.copilot.busy { self.notify_user("Copilot is already processing a request.",super::notices::Tone::Info,cx); return; }
+        if self.copilot.busy || self.service_busy() { self.notify_user("Copilot is already processing a request.",super::notices::Tone::Info,cx); return; }
         self.copilot.result_is_draft=false;
         if command == Command::Help {
-            self.copilot.result = Some((jid,"Private commands: /ask question, /summary, /reply instruction, /rewrite instruction, /translate language. /recall requires the future memory service. // sends a literal slash. Nothing here is sent to WhatsApp.".into()));
+            self.copilot.result = Some((jid,"Private commands: /ask question, /summary, /reply instruction, /rewrite instruction, /translate language, /recall query, /stickers query (private previews). // sends a literal slash. Nothing here is sent to WhatsApp.".into()));
             cx.notify();
             return;
         }
-        if command == Command::Recall {
-            self.copilot.result = Some((jid,"Persistent memory is not connected yet.".into()));
-            cx.notify();
-            return;
+        use oxidezap_core::copilot_services::Operation;
+        let remote=match command{
+            Command::Recall=>Some(Operation::Recall{chat:jid.clone(),query:arguments.into()}),
+            Command::Stickers=>Some(Operation::Stickers{query:arguments.into()}),
+            Command::Reply|Command::Rewrite if self.service_verified()=>Some(Operation::Draft{chat:jid.clone(),instruction:arguments.into()}),
+            _=>None,
+        };
+        if let Some(op)=remote{
+            if !self.service_verified(){self.set_private_service_result(jid,"Connect the private backend in Settings → Copilot.".into(),false,cx);return}
+            self.set_private_service_result(jid.clone(),"Copilot is retrieving private results…".into(),false,cx);
+            self.remote_private_operation(jid,op,cx);
+            return
         }
         let Some(key) = self.copilot.key.clone() else {
             self.copilot.result = Some((jid,"Connect your personal Gemini account in Settings → Copilot first.".into()));

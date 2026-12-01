@@ -20,13 +20,15 @@ pub(super) struct Services {
     chat_details:Option<(String,String)>,
     policy_panel:Option<(String,Vec<Entity<InputState>>)>,
     pending_call:Option<(String,String)>,
+    offers:Option<(String,Vec<(String,u64)>)>,
+    private_target:Option<String>,
     consent:Option<String>,
     panel:Option<(String,Entity<InputState>)>,
     call:Option<(String,String)>,
     uncertain:bool,
 }
 impl Default for Services{
-    fn default()->Self{Self{connection:None,url:None,token:None,epoch:0,busy:false,verified:false,writes:false,status:"Not connected".into(),details:String::new(),chat_details:None,policy_panel:None,pending_call:None,consent:None,panel:None,call:None,uncertain:false}}
+    fn default()->Self{Self{connection:None,url:None,token:None,epoch:0,busy:false,verified:false,writes:false,status:"Not connected".into(),details:String::new(),chat_details:None,policy_panel:None,pending_call:None,offers:None,private_target:None,consent:None,panel:None,call:None,uncertain:false}}
 }
 impl Services{pub(super) fn reset(&mut self){let epoch=self.epoch.wrapping_add(1);*self=Self::default();self.epoch=epoch;}}
 impl WhatsAppApp{
@@ -105,14 +107,18 @@ impl WhatsAppApp{
     pub fn service_chat_action(&mut self,jid:&str,op:Operation,confirmed:bool,cx:&mut Context<Self>){
         if self.selected_chat_jid().as_deref()==Some(jid){self.remote_operation(op,confirmed,cx)}
     }
+    pub(super) fn remote_private_operation(&mut self,jid:String,op:Operation,cx:&mut Context<Self>){if self.services.busy{return}self.services.private_target=Some(jid);self.remote_operation(op,false,cx);}
+    pub fn incoming_offers(&self,jid:&str)->&[(String,u64)]{self.services.offers.as_ref().filter(|(j,_)|j==jid).map(|(_,rows)|rows.as_slice()).unwrap_or(&[])}
+    pub fn answer_incoming_ai(&mut self,jid:&str,id:&str,cx:&mut Context<Self>){if self.selected_chat_jid().as_deref()!=Some(jid)||self.ai_call_blocked()||!self.service_writes()||self.services.busy||!self.incoming_offers(jid).iter().any(|(offer,_)|offer==id){return}self.remote_operation(Operation::AnswerAi{chat:jid.into(),offer_id:id.into(),objective:"Identify yourself as AI, ask what the caller needs, take a message without making promises or disclosing private information.".into()},true,cx);}
     pub fn remote_operation(&mut self,operation:Operation,confirmed:bool,cx:&mut Context<Self>){
         if self.services.busy{return}
         let Some(connection)=self.services.connection.clone() else{return};
         if self.account_jid()!=Some(connection.owner.as_str()) {self.services.reset();cx.notify();return}
         if !matches!(operation,Operation::Session)&&!self.services.verified{return}
         if operation.mutates()&&!self.service_writes(){return}
-        let target=match &operation{Operation::Policy(j)|Operation::ReplyEvents(j)|Operation::Pause(j)=>Some(j.clone()),Operation::ConfigurePolicy{chat,..}|Operation::StartCall{chat,..}=>Some(chat.clone()),Operation::CallRequest(_)=>self.services.pending_call.as_ref().map(|(j,_)|j.clone()),Operation::CallStatus(_)|Operation::CallResult(_)|Operation::EndCall(_)=>self.services.call.as_ref().map(|(j,_)|j.clone()),_=>None};
-        let body=match operation.envelope(&connection.owner,confirmed){Ok(v)=>v,Err(e)=>{self.services.details=e.into();if let Some(j)=target{self.services.chat_details=Some((j,e.into()));}cx.notify();return}};
+        let private=self.services.private_target.take();
+        let target=match &operation{Operation::Policy(j)|Operation::ReplyEvents(j)|Operation::Pause(j)|Operation::IncomingOffers(j)=>Some(j.clone()),Operation::AnswerAi{chat,..}=>Some(chat.clone()),Operation::ConfigurePolicy{chat,..}|Operation::StartCall{chat,..}=>Some(chat.clone()),Operation::CallRequest(_)=>self.services.pending_call.as_ref().map(|(j,_)|j.clone()),Operation::CallStatus(_)|Operation::CallResult(_)|Operation::EndCall(_)=>self.services.call.as_ref().map(|(j,_)|j.clone()),_=>None};
+        let body=match operation.envelope(&connection.owner,confirmed){Ok(v)=>v,Err(e)=>{if let Some(j)=private{self.set_private_service_result(j,e.into(),false,cx);}self.services.details=e.into();if let Some(j)=target{self.services.chat_details=Some((j,e.into()));}cx.notify();return}};
         if let Operation::StartCall{chat,request_id,..}=&operation{self.services.pending_call=Some((chat.clone(),request_id.clone()));}
         if let Some(j)=target.as_ref(){self.services.chat_details=Some((j.clone(),"Request in progress…".into()));}
         let epoch=self.services.epoch;
@@ -135,7 +141,8 @@ impl WhatsAppApp{
                             if !app.services.verified {app.services.connection=None;}
                             app.services.status=if app.services.verified {if data["connected"]==true{"Identity verified · backend online"}else{"Identity verified · backend offline"}}else{"Identity verification failed"}.into();
                         }
-                        if let Operation::StartCall{chat,..}=&operation{
+                        if let Operation::IncomingOffers(chat)=&operation{let rows=data["offers"].as_array().into_iter().flatten().filter_map(|v|Some((v["id"].as_str()?.to_owned(),v["remaining_seconds"].as_u64()?))).collect();app.services.offers=Some((chat.clone(),rows));}
+                        if let Operation::AnswerAi{chat,..}|Operation::StartCall{chat,..}=&operation{
                             if let Some(id)=data["call_id"].as_str().filter(|s|!s.is_empty()){
                                 app.services.call=Some((chat.clone(),id.into()));app.services.pending_call=None;app.services.uncertain=false;
                             }else{app.services.uncertain=true;}
@@ -152,12 +159,14 @@ impl WhatsAppApp{
                         if matches!(operation,Operation::GoogleConnect){
                             app.services.consent=data["authorization_url"].as_str().filter(|s|s.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")).map(str::to_owned);
                         }
-                        app.services.details=summarize(&operation,&data);
+                        if let Some(j)=private.as_ref(){let text=summarize(&operation,&data);let draft=matches!(operation,Operation::Draft{..})&&data["draft"].as_str().is_some_and(|s|!s.trim().is_empty())&&data["sent"]==false;app.set_private_service_result(j.clone(),text,draft,cx);}
+                        app.services.details=if private.is_some(){"Private result returned to its conversation.".into()}else{summarize(&operation,&data)};
                         if let Some(j)=target.as_ref(){app.services.chat_details=Some((j.clone(),app.services.details.clone()));}
                     }
                     Err(e)=>{
                         if matches!(operation,Operation::Session){app.services.connection=None;app.services.verified=false;app.services.writes=false;app.services.status="Connection failed".into();}
-                        if matches!(operation,Operation::StartCall{..}){app.services.uncertain=true;}
+                        if matches!(operation,Operation::StartCall{..}|Operation::AnswerAi{..}){app.services.uncertain=true;}
+                        if let Some(j)=private.as_ref(){app.set_private_service_result(j.clone(),e.into(),false,cx);}
                         app.services.details=e.into();
                         if let Some(j)=target.as_ref(){app.services.chat_details=Some((j.clone(),e.into()));}
                     }
@@ -171,6 +180,12 @@ fn summarize(op:&Operation,v:&Value)->String{
     let flag=|name:&str|match v[name].as_bool(){Some(true)=>"yes",Some(false)=>"no",None=>"unknown"};
     let field=|name:&str|v[name].as_str().unwrap_or("unknown").to_owned();
     match op{
+        Operation::ProviderStatus=>format!("Gemini configured: {} · model: {} · semantic enabled: {} · reserved requests: {}. Configuration is not provider verification.",flag("configured"),field("model"),flag("semantic_enabled"),v["usage"]["reserved_provider_requests"]),
+        Operation::Recall{..}=>{let mut items=v["records"].as_array().into_iter().flatten().filter_map(|r|r.pointer("/data/text").and_then(Value::as_str)).map(|s|s.chars().take(500).collect::<String>()).collect::<Vec<_>>();if items.is_empty(){items.push("No matching confirmed memory.".into())}format!("Private memory · {} search · incomplete history\n{}",field("search"),items.join("\n• "))},
+        Operation::Stickers{..}=>{let items=v["records"].as_array().into_iter().flatten().filter_map(|r|r.pointer("/data/description").and_then(Value::as_str).map(|s|format!("{} · indexed: {}",s.chars().take(300).collect::<String>(),r["indexed"]))).collect::<Vec<_>>();format!("Private sticker library · {} · no automatic send\n{}",field("mode"),if items.is_empty(){"No matching stickers.".into()}else{items.join("\n• ")})},
+        Operation::Draft{..}=>v["draft"].as_str().filter(|_|v["sent"]==false).unwrap_or("No usable draft returned.").to_owned(),
+        Operation::IncomingOffers(_)=>format!("{} pending offer(s). Refresh to check current availability.",v["offers"].as_array().map(Vec::len).unwrap_or(0)),
+        Operation::AnswerAi{..}=>format!("Incoming AI call: {} · media verified: {}",field("state"),flag("media_verified")),
         Operation::Session=>format!("Identity verified: {} · writes enabled: {}",flag("identity_verified"),flag("writes_enabled")),
         Operation::Runtime=>format!("{} · {} tools · production ready: {} · MCP parity: {}",field("backend_release"),v["catalog_count"],flag("production_ready"),flag("mcp_parity")),
         Operation::Voice=>format!("Voice enabled: {} · paired: {} · media verified: {}",flag("enabled"),flag("paired"),flag("live_call_verified")),

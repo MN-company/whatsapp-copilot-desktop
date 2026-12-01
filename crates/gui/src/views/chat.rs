@@ -864,6 +864,14 @@ fn render_ai_service_controls(app:&WhatsAppApp,jid:&str,entity:Entity<WhatsAppAp
                 .on_click(move|_,_,cx|{pause.update(cx,|app,cx|app.service_chat_action(&pause_jid,Operation::Pause(pause_jid.clone()),true,cx));}))
             .child(Button::new("ai-service-config").label("Settings").ghost()
                 .on_click(move|_,window,cx|{config.update(cx,|app,cx|app.open_copilot_settings(window,cx));})));
+    if app.service_verified(){
+        let refresh=entity.clone();let j=jid.to_owned();
+        row=row.child(Button::new("ai-incoming-refresh").label("Check incoming calls").ghost().disabled(app.service_busy()).on_click(move|_,_,cx|{refresh.update(cx,|app,cx|app.service_chat_action(&j,Operation::IncomingOffers(j.clone()),false,cx));}));
+        for (index,(offer,_)) in app.incoming_offers(jid).iter().enumerate(){
+            let target=entity.clone();let j=jid.to_owned();let id=offer.clone();
+            row=row.child(Button::new(("ai-answer",index)).label("Answer with AI · take a message").disabled(app.service_busy()||!app.service_writes()||app.ai_call_blocked()).on_click(move|_,_,cx|{target.update(cx,|app,cx|app.answer_incoming_ai(&j,&id,cx));}));
+        }
+    }
     if let Some(fields)=app.policy_fields(jid){
         let draft=entity.clone();let automatic=entity.clone();let close=entity.clone();
         let d=jid.to_owned();let a=jid.to_owned();let z=jid.to_owned();

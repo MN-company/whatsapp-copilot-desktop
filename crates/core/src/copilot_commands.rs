@@ -2,7 +2,7 @@
 //! The composer must dispatch only ChatText to WhatsApp; Private and Rejected
 //! are handled locally by the UI. A double slash escapes a literal slash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command { Ask, Summary, Reply, Rewrite, Translate, Recall, Help }
+pub enum Command { Ask, Summary, Reply, Rewrite, Translate, Recall, Stickers, Help }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComposerIntent<'a> {
     ChatText(&'a str),
@@ -36,6 +36,7 @@ pub fn parse(input: &str) -> ComposerIntent<'_> {
         "rewrite" => Command::Rewrite,
         "translate" => Command::Translate,
         "recall" => Command::Recall,
+        "stickers" => Command::Stickers,
         "help" => Command::Help,
         _ => return ComposerIntent::Rejected,
     };
@@ -49,6 +50,7 @@ mod tests {
     use super::*;
     #[test] fn typing_privacy() { assert!(is_private_prefix("  /sum")); assert!(!is_private_prefix("//ask")); assert!(!is_private_prefix("hello")); }
     #[test] fn generated_slashes_are_literal() { for t in ["/ask hi","//foo","/","hello"] { let escaped=escape_literal(t); assert_eq!(parse(&escaped),ComposerIntent::ChatText(t)); } }
+    #[test] fn sticker_preview_is_private() { assert_eq!(parse("/stickers sarcastic"), ComposerIntent::Private { command:Command::Stickers,arguments:"sarcastic" }); }
     #[test] fn regular_message() { assert_eq!(parse("ciao /ask"), ComposerIntent::ChatText("ciao /ask")); }
     #[test] fn private_summary() { assert_eq!(parse("/summary"), ComposerIntent::Private { command: Command::Summary, arguments: "" }); }
     #[test] fn private_question() { assert_eq!(parse("  /ask   quando ci vediamo?"), ComposerIntent::Private { command: Command::Ask, arguments: "quando ci vediamo?" }); }

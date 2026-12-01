@@ -22,7 +22,7 @@ pub fn render(app:&WhatsAppApp,entity:Entity<WhatsAppApp>,metrics:Metrics,cx:&Ap
         body=body.child(Button::new("service-disconnect").label("Disconnect services").outline().disabled(app.service_busy()).on_click(move|_,_,cx|{disconnect.update(cx,|app,cx|app.disconnect_services(cx));}));
     }
     if app.service_verified(){
-        for (id,label,op) in [("runtime","Backend runtime",Operation::Runtime),("voice","AI voice readiness",Operation::Voice),("outbound","Outbound safety",Operation::Outbound),("apple","iCloud status",Operation::AppleCalendar),("google","Google Calendar status",Operation::GoogleCalendar),("audit","AI activity",Operation::Activity)]{
+        for (id,label,op) in [("runtime","Backend runtime",Operation::Runtime),("provider","Gemini and embedding usage",Operation::ProviderStatus),("voice","AI voice readiness",Operation::Voice),("outbound","Outbound safety",Operation::Outbound),("apple","iCloud status",Operation::AppleCalendar),("google","Google Calendar status",Operation::GoogleCalendar),("audit","AI activity",Operation::Activity)]{
             let target=entity.clone();
             body=body.child(Button::new(id).label(label).outline().disabled(app.service_busy())
                 .on_click(move|_,_,cx|{target.update(cx,|app,cx|app.remote_operation(op.clone(),false,cx));}));
