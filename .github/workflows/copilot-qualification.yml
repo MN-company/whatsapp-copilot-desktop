@@ -1,0 +1,97 @@
+name: Copilot qualification and tested artifact release
+on:
+  push:
+    branches: [feature/native-services]
+    paths: ['.github/workflows/copilot-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TESTED_SHA: '4e28d491e72eab76610a01cb6b9ea38c2baac8ce'
+  TESTED_RUN: '46598793501'
+  TESTED_ARTIFACT: '15463981624'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  publish-web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify originating run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN" | jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .conclusion=="success" and .head_branch=="feature/native-services"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$TESTED_ARTIFACT" | jq -e --arg sha "$TESTED_SHA" '.workflow_run.head_sha==$sha and .name=="copilot-web-alpha" and .expired==false and .digest=="sha256:ecf846b396430dda9c5f52ae77ed4153fe30c88378244d39f9a011d64a60df60"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '15463981624'
+          run-id: '46598793501'
+          github-token: ${{ github.token }}
+          path: release
+      - name: Verify tested bundle and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c checksums.sha256)
+          python3 -c 'import json,zipfile,os; z=zipfile.ZipFile("release/copilot-web.zip"); v=json.loads(z.read("build-info.json")); assert v["commit"]==os.environ["TESTED_SHA"] and v["integration"]=="first-party"'
+          tag="copilot-web-alpha-${TESTED_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" release/copilot-web.zip release/checksums.sha256 --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA" --prerelease --title "Copilot integrated services alpha" --notes "Exact artifact from successful build 46598793501. 42 core tests passed. Provider credentials and live pairing remain separate qualification gates."
+  native:
+    name: Native ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: '4e28d491e72eab76610a01cb6b9ea38c2baac8ce'
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.100.0'
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c
+        with:
+          tool: protoc
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c
+        with:
+          cache-targets: 'false'
+      - name: Test native core
+        run: cargo test --locked -p oxidezap-core copilot_
+      - name: Build native binaries
+        run: cargo build --locked --release --target ${{ matrix.target }} --bin oxidezap --bin oxidezapd --bin oxidezap-cli
+      - name: Package binaries and measure size
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          suffix=''
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          for bin in oxidezap oxidezapd oxidezap-cli; do
+            cp "target/$TARGET/release/$bin$suffix" release/
+          done
+          cp LICENSE release/
+          cp crates/gui/assets/fonts/noto-color-emoji/NotoColorEmoji-OFL.txt release/
+          ./release/oxidezap-cli$suffix --help
+          wc -c release/* > release/size-report.txt
+          cat release/size-report.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: copilot-native-${{ matrix.target }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
