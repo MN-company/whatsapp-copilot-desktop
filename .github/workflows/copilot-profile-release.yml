@@ -1,0 +1,43 @@
+name: Copilot verified profile release
+on:
+  push:
+    branches: [feature/native-services]
+    paths: ['.github/workflows/copilot-profile-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TESTED_SHA: '33ccd99fa6733add0af13031e2d43fc53b17de01'
+  TESTED_RUN: '46603173160'
+  TESTED_ARTIFACT: '15464734428'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  publish-web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify originating run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN" | jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .conclusion=="success" and .head_branch=="feature/native-services"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$TESTED_ARTIFACT" | jq -e --arg sha "$TESTED_SHA" '.workflow_run.head_sha==$sha and .name=="copilot-web-alpha" and .expired==false and .digest=="sha256:5738f750c776481d246b7394e9206209e2733c2252635d92fe8e54f05fa798d6"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '15464734428'
+          run-id: '46603173160'
+          github-token: ${{ github.token }}
+          path: release
+      - name: Verify tested bundle and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c checksums.sha256)
+          python3 -c 'import json,zipfile,os; z=zipfile.ZipFile("release/copilot-web.zip"); v=json.loads(z.read("build-info.json")); assert v["commit"]==os.environ["TESTED_SHA"] and v["integration"]=="first-party"'
+          tag="copilot-web-alpha-${TESTED_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" release/copilot-web.zip release/checksums.sha256 --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA" --prerelease --title "Copilot integrated services alpha" --notes "Exact artifact from successful build 46603173160. 43 core tests passed. Provider credentials and live pairing remain separate qualification gates."
