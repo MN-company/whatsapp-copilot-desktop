@@ -38,7 +38,7 @@ impl WhatsAppApp {
                 .masked(true).placeholder("Personal Gemini API key")));
         }
         if self.copilot.model_input.is_none() {
-            let model = self.copilot.model.clone();
+            let model = crate::platform::copilot_profile::load().model.unwrap_or_else(||self.copilot.model.clone());
             self.copilot.model_input = Some(cx.new(|cx| InputState::new(window,cx).default_value(model)));
         }
     }
@@ -165,7 +165,7 @@ impl WhatsAppApp {
                 match chat {
                     None => {
                         app.copilot.status = match result {
-                            Ok(_) => "Gemini connected · synthetic request succeeded".into(),
+                            Ok(_) => {crate::platform::copilot_profile::remember_model(&app.copilot.model); "Gemini connected · synthetic request succeeded".into()},
                             Err(e) => { app.copilot.key=None; format!("Connection failed: {e}") }
                         };
                     }

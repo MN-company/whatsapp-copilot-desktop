@@ -70,8 +70,25 @@ pub fn decode(v:Value)->Result<Value,&'static str>{
     if v["ok"]!=true{return Err("Service rejected the operation. Do not retry an uncertain call.")}
     v.get("data").cloned().ok_or("Malformed service response.")
 }
+/// Non-secret preferences only. No account IDs, tokens, keys, or message data
+/// can enter the serialized profile. Loading is never permission to connect.
+#[derive(Clone,Debug,Default,PartialEq,Eq)]
+pub struct Profile{pub origin:Option<String>,pub model:Option<String>}
+impl Profile{
+    pub fn from_json(raw:&str)->Self{
+        if raw.len()>4096{return Self::default()}
+        let Ok(value)=serde_json::from_str::<Value>(raw) else{return Self::default()};
+        let Some(map)=value.as_object() else{return Self::default()};
+        if map.keys().any(|k|!matches!(k.as_str(),"origin"|"model"|"version"))||value["version"]!=1{return Self::default()}
+        let origin=value["origin"].as_str().and_then(|s|endpoint(s).ok()).and_then(|s|Url::parse(&s).ok()).map(|url|url.origin().ascii_serialization());
+        let model=value["model"].as_str().filter(|s|s.starts_with("gemini-")&&s.len()<=100&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'.')).map(str::to_owned);
+        Self{origin,model}
+    }
+    pub fn to_json(&self)->String{json!({"version":1,"origin":self.origin,"model":self.model}).to_string()}
+}
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn profiles_never_accept_credentials_or_bad_origins(){let good=Profile::from_json(r#"{"version":1,"origin":"https://example.test/v12/client","model":"gemini-3.8-flash"}"#);assert_eq!(good.origin.as_deref(),Some("https://example.test"));assert_eq!(Profile::from_json(&good.to_json()),good);assert_eq!(Profile::from_json(r#"{"version":1,"origin":"https://example.test","token":"secret"}"#),Profile::default());assert!(Profile::from_json(r#"{"version":1,"origin":"http://example.test","model":"bad"}"#).origin.is_none());}
     #[test]fn https_only(){for x in ["http://localhost","https://u:p@host","https://host?key=x","https://host/mcp"]{assert!(endpoint(x).is_err());}assert_eq!(endpoint("https://example.test").unwrap(),"https://example.test/v12/client");}
     #[test]fn owner_required(){assert!(Operation::Runtime.envelope("",false).is_err());}
     #[test]fn writes_need_confirmation(){assert!(Operation::Pause("1@s.whatsapp.net".into()).envelope("2@s.whatsapp.net",false).is_err());}

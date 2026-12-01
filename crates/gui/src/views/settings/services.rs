@@ -11,7 +11,7 @@ pub fn render(app:&WhatsAppApp,entity:Entity<WhatsAppApp>,metrics:Metrics,cx:&Ap
     let mut body=div().flex().flex_col().gap(metrics.space_lg())
         .child(div().text_size(metrics.text_heading()).font_weight(gpui::FontWeight::SEMIBOLD).child("Copilot services"))
         .child(div().text_size(metrics.text_small()).text_color(cx.theme().muted_foreground)
-            .child("Connect an authorized private service to enable AI calls, conversation policies, calendars and activity. The service must match your linked WhatsApp account. Do not enter an MCP or operator token."))
+            .child("Connect an authorized private service to enable AI calls, conversation policies, calendars and activity. The service must match your linked WhatsApp account. Do not enter an MCP or operator token. The verified origin is remembered on this device. The dedicated token remains in memory only."))
         .child(super::panes::card(vec![("Connection".into(),app.service_status().into()),("Write actions".into(),if app.service_writes(){"Enabled"}else{"Unavailable"}.into())],metrics,cx));
     if let Some((url,token))=app.service_fields(){
         body=body.child(div().child("Backend origin")).child(Input::new(url).w_full().disabled(app.service_busy()))

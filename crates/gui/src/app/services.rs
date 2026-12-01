@@ -34,7 +34,7 @@ impl Services{pub(super) fn reset(&mut self){let epoch=self.epoch.wrapping_add(1
 impl WhatsAppApp{
     pub fn ensure_service_fields(&mut self,window:&mut Window,cx:&mut Context<Self>){
         if self.services.connection.is_some(){return}
-        if self.services.url.is_none(){self.services.url=Some(cx.new(|cx|InputState::new(window,cx).placeholder("https://your-backend.example")));}
+        if self.services.url.is_none(){let remembered=crate::platform::copilot_profile::load().origin.unwrap_or_default();self.services.url=Some(cx.new(|cx|InputState::new(window,cx).placeholder("https://your-backend.example").default_value(remembered)));}
         if self.services.token.is_none(){self.services.token=Some(cx.new(|cx|InputState::new(window,cx).masked(true).placeholder("Dedicated client access token")));}
     }
     pub fn service_fields(&self)->Option<(&Entity<InputState>,&Entity<InputState>)>{Some((self.services.url.as_ref()?,self.services.token.as_ref()?))}
@@ -138,7 +138,7 @@ impl WhatsAppApp{
                         if matches!(operation,Operation::Session){
                             app.services.verified=data["identity_verified"]==true&&data["contract"]==1;
                             app.services.writes=app.services.verified&&data["writes_enabled"]==true;
-                            if !app.services.verified {app.services.connection=None;}
+                            if app.services.verified {if let Some(c)=app.services.connection.as_ref(){crate::platform::copilot_profile::remember_origin(&c.endpoint);}}else{app.services.connection=None;}
                             app.services.status=if app.services.verified {if data["connected"]==true{"Identity verified · backend online"}else{"Identity verified · backend offline"}}else{"Identity verification failed"}.into();
                         }
                         if let Operation::IncomingOffers(chat)=&operation{let rows=data["offers"].as_array().into_iter().flatten().filter_map(|v|Some((v["id"].as_str()?.to_owned(),v["remaining_seconds"].as_u64()?))).collect();app.services.offers=Some((chat.clone(),rows));}
