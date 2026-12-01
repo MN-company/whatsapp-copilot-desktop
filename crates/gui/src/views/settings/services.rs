@@ -1,5 +1,5 @@
 //! Scoped cloud services; separate from personal Gemini text mode.
-use gpui::{AnyElement,App,Entity,IntoElement,ParentElement,Styled,div,StatefulInteractiveElement as _};
+use gpui::{AnyElement,App,Entity,IntoElement,ParentElement,Styled,div,InteractiveElement as _,StatefulInteractiveElement as _};
 use gpui_component::{ActiveTheme as _,Disableable as _};
 use gpui_component::button::{Button,ButtonVariants as _};
 use gpui_component::input::Input;
